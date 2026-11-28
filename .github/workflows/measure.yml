@@ -1,0 +1,56 @@
+name: Memory measurement
+
+# On the sitecad branch only; never offered upstream. Measures Obj2Tiles' time and memory on the synthetic
+# models of tools/synthetic-model, with no limit and inside memory limits without swap (systemd scopes),
+# which is the test of whether a container of that size can run the model: the resident set size counts
+# mapped texture pages, which a limit reclaims. Run it by pushing a branch named measure/<anything>; the
+# figures are in the job summary.
+on:
+  push:
+    branches: [ 'measure/**' ]
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+    - uses: actions/checkout@v5
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Publish
+      run: dotnet publish -p:PublishProfile=linux-x64.pubxml Obj2Tiles
+    - name: Measure
+      run: |
+        exe=$GITHUB_WORKSPACE/Obj2Tiles/bin/Release/net10.0/publish/linux-x64/Obj2Tiles
+        tools=$GITHUB_WORKSPACE/tools/synthetic-model
+        bench=/mnt/bench
+        sudo mkdir -p $bench && sudo chown "$USER" $bench && cd $bench
+        nproc; free -m; df -h / /mnt
+
+        echo "| Triangles | Pages | Limit | Result |" >> $GITHUB_STEP_SUMMARY
+        echo "|---|---|---|---|" >> $GITHUB_STEP_SUMMARY
+        measure() { # measure <triangles> <pages> <limits...>
+          local triangles=$1 pages=$2; shift 2
+          python3 $tools/generate.py model --triangles $triangles --pages $pages
+          for limit in "$@"; do
+            rm -rf out
+            if [ "$limit" = none ]; then
+              result=$(python3 $tools/measure.py $exe model/model.obj out --local)
+            else
+              result=$(sudo systemd-run --scope --quiet -p MemoryMax=$limit -p MemorySwapMax=0 -p OOMPolicy=continue \
+                python3 $tools/measure.py $exe model/model.obj out --local)
+            fi
+            echo "| $triangles | $pages | $limit | ${result:-killed} |" | tee -a $GITHUB_STEP_SUMMARY
+          done
+          rm -rf model out
+        }
+
+        measure 1010000 4 none 4G 2G
+        measure 1010000 16 none 4G 2G
+        measure 1010000 32 none 4G 2G
+        measure 2000000 4 4G 2G
+        measure 3000000 4 4G
+        measure 4000000 4 none
+        measure 10000000 4 none

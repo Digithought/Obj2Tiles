@@ -8,6 +8,8 @@
 [![Publish](https://github.com/OpenDroneMap/Obj2Tiles/actions/workflows/publish.yml/badge.svg)](https://github.com/OpenDroneMap/Obj2Tiles/actions/workflows/publish.yml)
 ![Discord](https://img.shields.io/discord/1491016144310767670?label=Discord&logo=discord&color=5865F2)
 
+> **This is Digithought's fork of [OpenDroneMap/Obj2Tiles](https://github.com/OpenDroneMap/Obj2Tiles), run by SiteCAD's tiling worker.** Its releases are tagged `v<upstream version>-sitecad.<n>` on the `sitecad` branch: an upstream release with fixes merged in, each of which is offered to OpenDroneMap as a pull request. `master` follows upstream's `master`. Licensed, like upstream, under AGPL-3.0.
+
 Obj2Tiles is a fully-featured tool to convert OBJ files to 3D Tiles format.
 It runs a three-stage pipeline: **Decimation** → **Splitting** → **Tiling**, creating multiple LODs, splitting the mesh into spatial tiles, and repacking textures.
 

@@ -22,35 +22,43 @@ jobs:
     - name: Publish
       run: dotnet publish -p:PublishProfile=linux-x64.pubxml Obj2Tiles
     - name: Measure
+      env:
+        GH_TOKEN: ${{ github.token }}
+        # The release the figures are compared with, run on the same runner.
+        BEFORE: v1.10.4-sitecad.1
       run: |
-        exe=$GITHUB_WORKSPACE/Obj2Tiles/bin/Release/net10.0/publish/linux-x64/Obj2Tiles
         tools=$GITHUB_WORKSPACE/tools/synthetic-model
         bench=/mnt/bench
         sudo mkdir -p $bench && sudo chown "$USER" $bench && cd $bench
         nproc; free -m; df -h / /mnt
+        gh release download $BEFORE --repo $GITHUB_REPOSITORY -p Obj2Tiles-Linux64.zip -D before
+        unzip -q before/Obj2Tiles-Linux64.zip -d before && chmod +x before/Obj2Tiles
+        declare -A exe=([after]=$GITHUB_WORKSPACE/Obj2Tiles/bin/Release/net10.0/publish/linux-x64/Obj2Tiles
+          [before]=$bench/before/Obj2Tiles)
 
-        echo "| Triangles | Pages | Limit | Result |" >> $GITHUB_STEP_SUMMARY
-        echo "|---|---|---|---|" >> $GITHUB_STEP_SUMMARY
-        measure() { # measure <triangles> <pages> <limits...>
+        echo "| Triangles | Pages | Build | Limit | Result |" >> $GITHUB_STEP_SUMMARY
+        echo "|---|---|---|---|---|" >> $GITHUB_STEP_SUMMARY
+        measure() { # measure <triangles> <pages> <build>:<limit or none>...
           local triangles=$1 pages=$2; shift 2
           python3 $tools/generate.py model --triangles $triangles --pages $pages
-          for limit in "$@"; do
-            rm -rf out
+          for run in "$@"; do
+            local build=${run%%:*} limit=${run#*:}
+            sudo rm -rf out
             if [ "$limit" = none ]; then
-              result=$(python3 $tools/measure.py $exe model/model.obj out --local)
+              result=$(python3 $tools/measure.py ${exe[$build]} model/model.obj out --local)
             else
               result=$(sudo systemd-run --scope --quiet -p MemoryMax=$limit -p MemorySwapMax=0 -p OOMPolicy=continue \
-                python3 $tools/measure.py $exe model/model.obj out --local)
+                python3 $tools/measure.py ${exe[$build]} model/model.obj out --local)
             fi
-            echo "| $triangles | $pages | $limit | ${result:-killed} |" | tee -a $GITHUB_STEP_SUMMARY
+            echo "| $triangles | $pages | $build | $limit | ${result:-killed} |" | tee -a $GITHUB_STEP_SUMMARY
           done
-          rm -rf model out
+          sudo rm -rf model out
         }
 
-        measure 1010000 4 none 4G 2G
-        measure 1010000 16 none 4G 2G
-        measure 1010000 32 none 4G 2G
-        measure 2000000 4 4G 2G
-        measure 3000000 4 4G
-        measure 4000000 4 none
-        measure 10000000 4 none
+        measure 1010000 4 before:none after:none before:none after:none after:4G after:2G
+        measure 1010000 16 before:none after:none before:none after:none after:4G after:2G
+        measure 1010000 32 after:none after:4G after:2G
+        measure 2000000 4 after:4G after:2G
+        measure 3000000 4 after:4G
+        measure 4000000 4 after:none
+        measure 10000000 4 after:none
